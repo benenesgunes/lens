@@ -6,9 +6,9 @@ final class ShelfView: NSView {
     private let outline = CAShapeLayer()
     private let tray = NSImageView()
     private let count = label("", size: 12, weight: .semibold)
-    private let title = label("Lens", size: 14, weight: .semibold)
+    private let tabs = ShelfTabs()
     private let body = NSView()
-    private let heading = label("File Shelf", size: 18, weight: .semibold)
+    private let clipboard = ClipboardView(history: ClipboardHistory())
     private let message = label("", size: 15, weight: .medium)
     private let symbol = NSImageView()
     private let dropBorder = CAShapeLayer()
@@ -32,14 +32,16 @@ final class ShelfView: NSView {
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
         layer?.mask = outline
-        for item in [tray, count, title, close, more, body] { addSubview(item) }
+        for item in [tray, count, tabs, clear, close, more, body] { addSubview(item) }
         body.wantsLayer = true
         dropBorder.lineDashPattern = [6, 5]
         dropBorder.lineWidth = 1.5
         dropBorder.strokeColor = NSColor.systemBlue.cgColor
         dropBorder.fillColor = NSColor.systemBlue.withAlphaComponent(0.14).cgColor
         body.layer?.addSublayer(dropBorder)
-        for item in [heading, clear, list.scrollView, symbol, message] { body.addSubview(item) }
+        tabs.onChange = { [weak self] in self?.switchTab() }
+        for item in [list.scrollView, symbol, message, clipboard] { body.addSubview(item) }
+        clipboard.onCopy = { [weak self] in self?.controller?.collapse() }
         message.alignment = .center
         count.alignment = .center
         list.onRemove = { [weak self] file in self?.controller?.remove(file) }
@@ -56,43 +58,58 @@ final class ShelfView: NSView {
         compact = state == .compact
         let dropping = state == .drop
         let width = bounds.width
-        let bar = layout.barHeight
+        let bar = compact ? layout.barHeight : layout.headerHeight
         let center = bar / 2
         updateOutline(layout, expanding: expanding)
-        tray.frame = CGRect(x: compact ? 11 : 18, y: center - 10, width: 20, height: 20)
+        tray.isHidden = !compact
+        tray.frame = CGRect(x: 11, y: center - 10, width: 20, height: 20)
         tray.image = NSImage(systemSymbolName: files.isEmpty ? "tray" : "tray.full.fill",
                              accessibilityDescription: "File Shelf")
         tray.contentTintColor = files.isEmpty ? .lightGray : .systemBlue
         count.frame = CGRect(x: width - 39, y: center - 8, width: 32, height: 16)
         count.stringValue = files.isEmpty ? "⌄" : (files.count > 99 ? "99+" : String(files.count))
         count.isHidden = !compact
-        title.frame = CGRect(x: 44, y: center - 9, width: 45, height: 18)
-        more.frame = CGRect(x: width - 74, y: center - 13, width: 26, height: 26)
-        close.frame = more.frame.offsetBy(dx: 32, dy: 0)
-        for item in [title, close, more, body] { item.isHidden = compact }
+        tabs.frame.origin = CGPoint(x: 12, y: center - tabs.frame.height / 2)
+        tabs.isHidden = compact || dropping
+        clear.frame = CGRect(x: width - 106, y: center - 13, width: 44, height: 26)
+        more.frame = CGRect(x: width - 62, y: center - 13, width: 26, height: 26)
+        close.frame = more.frame.offsetBy(dx: 28, dy: 0)
+        for item in [close, more, body] { item.isHidden = compact }
+        if compact || dropping {
+            tabs.reset()
+            clipboard.hide()
+        }
+        clear.isHidden = compact || dropping || files.isEmpty || tabs.showingClipboard
         list.display(compact || dropping ? [] : files)
         guard !compact else { return }
 
         body.frame = CGRect(x: 12, y: bar, width: width - 24, height: bounds.height - bar - 12)
         let area = body.bounds
-        heading.frame = CGRect(x: 8, y: area.height - 34, width: 240, height: 24)
-        clear.frame = CGRect(x: area.width - 57, y: area.height - 34, width: 54, height: 24)
-        heading.isHidden = dropping || files.isEmpty
-        clear.isHidden = heading.isHidden
-        list.scrollView.frame = CGRect(x: 0, y: 0, width: area.width, height: area.height - 44)
-        list.scrollView.isHidden = heading.isHidden
-        symbol.isHidden = !heading.isHidden
-        message.isHidden = !heading.isHidden
+        clipboard.frame = area
+        list.scrollView.frame = area
+        list.scrollView.isHidden = clear.isHidden
+        symbol.isHidden = tabs.showingClipboard || (!dropping && !files.isEmpty)
+        message.isHidden = symbol.isHidden
         symbol.image = NSImage(systemSymbolName: "tray.and.arrow.down",
                                accessibilityDescription: nil)
         symbol.imageScaling = .scaleProportionallyUpOrDown
         symbol.contentTintColor = dropping ? .systemBlue : .secondaryLabelColor
-        symbol.frame = CGRect(x: area.midX - 20, y: area.midY, width: 40, height: 40)
-        message.frame = CGRect(x: 0, y: area.midY - 36, width: area.width, height: 22)
+        let centerY = area.midY
+        symbol.frame = CGRect(x: area.midX - 20, y: centerY, width: 40, height: 40)
+        message.frame = CGRect(x: 0, y: centerY - 36, width: area.width, height: 22)
         message.stringValue = dropping ? "Drop to add to shelf" : "Drag files here to hold them"
         dropBorder.isHidden = !dropping
         dropBorder.path = CGPath(roundedRect: area.insetBy(dx: 2, dy: 2),
                                  cornerWidth: 16, cornerHeight: 16, transform: nil)
+    }
+
+    private func switchTab() {
+        controller?.openShelf()
+        if tabs.showingClipboard {
+            clipboard.show()
+        } else {
+            clipboard.hide()
+        }
     }
 
     private func shape(_ rect: CGRect, radius: CGFloat) -> CGPath {

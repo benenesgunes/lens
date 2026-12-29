@@ -36,7 +36,8 @@ struct NotchLayout {
     }
 
     var compact: CGRect { frame(width: cameraWidth + 84, height: barHeight) }
-    var expanded: CGRect { frame(width: max(404, cameraWidth + 196), height: barHeight + 220) }
+    var headerHeight: CGFloat { max(40, barHeight) }
+    var expanded: CGRect { frame(width: max(404, cameraWidth + 224), height: headerHeight + 220) }
     var approach: CGRect { frame(width: expanded.width, height: barHeight + 120) }
 
     private func frame(width: CGFloat, height: CGFloat) -> CGRect {

@@ -151,6 +151,10 @@ final class ShelfController {
         guard state != .compact, let layout else { return }
         lastDragChange = nil
         state = .compact
+        if panel.isKeyWindow {
+            panel.makeFirstResponder(nil)
+            panel.resignKey()
+        }
         // Keep the expanded drawing surface until the closing animation ends.
         // Re-entering the shelf cancels this resize and reverses the animation.
         let resize = DispatchWorkItem { [weak self] in
