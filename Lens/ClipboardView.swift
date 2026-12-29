@@ -9,7 +9,6 @@ final class ClipboardView: NSView, NSSearchFieldDelegate, NSTableViewDelegate, N
     private let notice = label("", size: 13, weight: .regular)
     private let enable = NSButton()
     private let toggle = NSButton()
-    private let clear = NSButton()
     private var entries: [Clip] = []
     private var matches: [Clip] = []
     var onCopy: (() -> Void)?
@@ -31,15 +30,11 @@ final class ClipboardView: NSView, NSSearchFieldDelegate, NSTableViewDelegate, N
         enable.target = self
         enable.action = #selector(toggleCapture)
         enable.bezelColor = .systemBlue
-        for button in [toggle, clear] {
-            button.isBordered = false
-            button.target = self
-            button.font = .systemFont(ofSize: 13, weight: .medium)
-            button.contentTintColor = .secondaryLabelColor
-        }
+        toggle.isBordered = false
+        toggle.target = self
+        toggle.font = .systemFont(ofSize: 13, weight: .medium)
+        toggle.contentTintColor = .secondaryLabelColor
         toggle.action = #selector(toggleCapture)
-        clear.title = "Clear"
-        clear.action = #selector(clearMenu)
         let column = NSTableColumn(identifier: .init("Text"))
         column.resizingMask = .autoresizingMask
         table.addTableColumn(column)
@@ -58,7 +53,7 @@ final class ClipboardView: NSView, NSSearchFieldDelegate, NSTableViewDelegate, N
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
         scroll.documentView = table
-        for item in [search, toggle, clear, scroll, notice, enable] { addSubview(item) }
+        for item in [search, toggle, scroll, notice, enable] { addSubview(item) }
         history.onChange = { [weak self] in self?.reload() }
     }
 
@@ -67,8 +62,7 @@ final class ClipboardView: NSView, NSSearchFieldDelegate, NSTableViewDelegate, N
     override func layout() {
         super.layout()
         let width = bounds.width
-        toggle.frame = CGRect(x: width - 130, y: 7, width: 72, height: 26)
-        clear.frame = CGRect(x: width - 55, y: 7, width: 52, height: 26)
+        toggle.frame = CGRect(x: width - 72, y: 7, width: 72, height: 26)
         search.frame = CGRect(x: 6, y: 7, width: toggle.frame.minX - 12, height: 26)
         scroll.frame = CGRect(x: 0, y: 40, width: width, height: max(0, bounds.height - 40))
         notice.frame = CGRect(x: 8, y: history.configured ? 94 : 51, width: width - 16, height: 54)
@@ -107,7 +101,6 @@ final class ClipboardView: NSView, NSSearchFieldDelegate, NSTableViewDelegate, N
         toggle.isHidden = !configured
         toggle.title = history.enabled ? "Pause" : "Resume"
         toggle.toolTip = history.enabled ? "Pause clipboard capture" : "Resume clipboard capture"
-        clear.isHidden = entries.isEmpty
         needsLayout = true
         filter()
     }
@@ -146,13 +139,13 @@ final class ClipboardView: NSView, NSSearchFieldDelegate, NSTableViewDelegate, N
         focusSearch()
     }
 
-    @objc private func clearMenu() {
-        let menu = NSMenu()
-        menu.addItem(withTitle: "Clear Unpinned", action: #selector(clearRecent), keyEquivalent: "").target = self
+    func addClearActions(to menu: NSMenu) {
+        if entries.contains(where: { !$0.pinned }) {
+            menu.addItem(withTitle: "Clear Unpinned History", action: #selector(clearRecent), keyEquivalent: "").target = self
+        }
         if entries.contains(where: \.pinned) {
             menu.addItem(withTitle: "Clear All Including Pins", action: #selector(clearAll), keyEquivalent: "").target = self
         }
-        menu.popUp(positioning: nil, at: CGPoint(x: clear.frame.minX, y: clear.frame.maxY), in: self)
     }
 
     @objc private func clearRecent() { history.modify { try $0.clear(includingPins: false) } }

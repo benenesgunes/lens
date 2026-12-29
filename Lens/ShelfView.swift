@@ -13,16 +13,9 @@ final class ShelfView: NSView {
     private let symbol = NSImageView()
     private let dropBorder = CAShapeLayer()
     private let list = FileList()
-    private lazy var close = iconButton("xmark", "Close shelf", #selector(closeShelf))
+    private let usage = CodexUsageView(frame: .zero)
     private lazy var more = iconButton("ellipsis", "Lens menu", #selector(showMenu))
-    private lazy var clear: NSButton = {
-        let button = NSButton(title: "Clear", target: self, action: #selector(clearShelf))
-        button.isBordered = false
-        button.font = .systemFont(ofSize: 13, weight: .medium)
-        button.contentTintColor = .secondaryLabelColor
-        button.toolTip = "Remove all references from the shelf"
-        return button
-    }()
+    private(set) var trackingMenu = false
 
     override var isFlipped: Bool { true }
     private var compact = true
@@ -32,15 +25,15 @@ final class ShelfView: NSView {
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
         layer?.mask = outline
-        for item in [tray, count, tabs, clear, close, more, body] { addSubview(item) }
+        for item in [tray, count, tabs, more, body] { addSubview(item) }
         body.wantsLayer = true
         dropBorder.lineDashPattern = [6, 5]
         dropBorder.lineWidth = 1.5
         dropBorder.strokeColor = NSColor.systemBlue.cgColor
         dropBorder.fillColor = NSColor.systemBlue.withAlphaComponent(0.14).cgColor
         body.layer?.addSublayer(dropBorder)
-        tabs.onChange = { [weak self] in self?.switchTab() }
-        for item in [list.scrollView, symbol, message, clipboard] { body.addSubview(item) }
+        tabs.onChange = { [weak self] in self?.controller?.openShelf() }
+        for item in [list.scrollView, symbol, message, clipboard, usage] { body.addSubview(item) }
         clipboard.onCopy = { [weak self] in self?.controller?.collapse() }
         message.alignment = .center
         count.alignment = .center
@@ -71,24 +64,27 @@ final class ShelfView: NSView {
         count.isHidden = !compact
         tabs.frame.origin = CGPoint(x: 12, y: center - tabs.frame.height / 2)
         tabs.isHidden = compact || dropping
-        clear.frame = CGRect(x: width - 106, y: center - 13, width: 44, height: 26)
-        more.frame = CGRect(x: width - 62, y: center - 13, width: 26, height: 26)
-        close.frame = more.frame.offsetBy(dx: 28, dy: 0)
-        for item in [close, more, body] { item.isHidden = compact }
+        more.frame = CGRect(x: width - 44, y: center - 16, width: 32, height: 32)
+        more.isHidden = compact || dropping
+        body.isHidden = compact
         if compact || dropping {
             tabs.reset()
-            clipboard.hide()
         }
-        clear.isHidden = compact || dropping || files.isEmpty || tabs.showingClipboard
-        list.display(compact || dropping ? [] : files)
+        if tabs.selection != .clipboard { clipboard.hide() }
+        if tabs.selection != .usage { usage.hide() }
+        let showingFiles = state == .shelf && tabs.selection == .files
+        list.display(showingFiles ? files : [])
         guard !compact else { return }
 
         body.frame = CGRect(x: 12, y: bar, width: width - 24, height: bounds.height - bar - 12)
         let area = body.bounds
         clipboard.frame = area
+        usage.frame = area
+        if tabs.selection == .clipboard && clipboard.isHidden { clipboard.show() }
+        if tabs.selection == .usage && usage.isHidden { usage.show() }
         list.scrollView.frame = area
-        list.scrollView.isHidden = clear.isHidden
-        symbol.isHidden = tabs.showingClipboard || (!dropping && !files.isEmpty)
+        list.scrollView.isHidden = !showingFiles || files.isEmpty
+        symbol.isHidden = !dropping && (!showingFiles || !files.isEmpty)
         message.isHidden = symbol.isHidden
         symbol.image = NSImage(systemSymbolName: "tray.and.arrow.down",
                                accessibilityDescription: nil)
@@ -101,15 +97,6 @@ final class ShelfView: NSView {
         dropBorder.isHidden = !dropping
         dropBorder.path = CGPath(roundedRect: area.insetBy(dx: 2, dy: 2),
                                  cornerWidth: 16, cornerHeight: 16, transform: nil)
-    }
-
-    private func switchTab() {
-        controller?.openShelf()
-        if tabs.showingClipboard {
-            clipboard.show()
-        } else {
-            clipboard.hide()
-        }
     }
 
     private func shape(_ rect: CGRect, radius: CGFloat) -> CGPath {
@@ -180,18 +167,32 @@ final class ShelfView: NSView {
         if compact { controller?.openShelf() }
     }
     override func rightMouseDown(with event: NSEvent) {
+        trackingMenu = true
         NSMenu.popUpContextMenu(menuForShelf(), with: event, for: self)
+        trackingMenu = false
+        controller?.pointerExited()
     }
 
     private func menuForShelf() -> NSMenu {
         let menu = NSMenu()
+        if !compact {
+            if !list.scrollView.isHidden {
+                menu.addItem(withTitle: "Clear File Shelf", action: #selector(clearShelf), keyEquivalent: "").target = self
+            }
+            if tabs.selection == .clipboard { clipboard.addClearActions(to: menu) }
+            if menu.numberOfItems > 0 { menu.addItem(.separator()) }
+            menu.addItem(withTitle: "Close Shelf", action: #selector(closeShelf), keyEquivalent: "").target = self
+        }
         menu.addItem(withTitle: "Quit Lens", action: #selector(NSApplication.terminate(_:)),
                      keyEquivalent: "q").target = NSApp
         return menu
     }
 
     @objc private func showMenu() {
+        trackingMenu = true
         menuForShelf().popUp(positioning: nil, at: NSPoint(x: more.frame.minX, y: more.frame.maxY), in: self)
+        trackingMenu = false
+        controller?.pointerExited()
     }
     @objc private func clearShelf() { controller?.clear() }
     @objc private func closeShelf() { controller?.collapse() }

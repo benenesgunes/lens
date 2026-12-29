@@ -106,7 +106,7 @@ final class ShelfController {
 
     func pointerExited() {
         pendingHover?.cancel()
-        guard state == .shelf, !panel.frame.contains(NSEvent.mouseLocation) else { return }
+        guard state == .shelf, !view.trackingMenu, !panel.frame.contains(NSEvent.mouseLocation) else { return }
         collapse()
     }
 

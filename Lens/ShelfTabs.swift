@@ -2,21 +2,28 @@ import AppKit
 
 @MainActor
 final class ShelfTabs: NSView {
+    enum Tab: Int, CaseIterable { case files, clipboard, usage }
+
     private let highlight = CALayer()
-    private let files = TabButton(symbol: "tray", name: "Files")
-    private let clipboard = TabButton(symbol: "clipboard", name: "Clipboard")
-    private(set) var showingClipboard = false
+    private let buttons = [
+        TabButton(symbol: "tray", name: "Files"),
+        TabButton(symbol: "clipboard", name: "Clipboard"),
+        TabButton(symbol: "sparkles", name: "Codex usage")
+    ]
+    private(set) var selection: Tab = .files
     var onChange: (() -> Void)?
 
     init() {
-        super.init(frame: CGRect(x: 0, y: 0, width: 70, height: 32))
+        super.init(frame: CGRect(x: 0, y: 0, width: 108, height: 32))
         wantsLayer = true
         highlight.backgroundColor = NSColor.white.withAlphaComponent(0.12).cgColor
         highlight.cornerRadius = 10
         highlight.cornerCurve = .continuous
         layer?.addSublayer(highlight)
-        clipboard.frame.origin.x = bounds.width - clipboard.frame.width
-        for button in [files, clipboard] {
+        for tab in Tab.allCases {
+            let button = buttons[tab.rawValue]
+            button.tag = tab.rawValue
+            button.frame.origin.x = CGFloat(tab.rawValue * 38)
             button.target = self
             button.action = #selector(selectTab(_:))
             addSubview(button)
@@ -27,22 +34,22 @@ final class ShelfTabs: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     func reset() {
-        showingClipboard = false
+        selection = .files
         updateSelection(animated: false)
     }
 
     @objc private func selectTab(_ sender: TabButton) {
-        let showClipboard = sender === clipboard
-        guard showingClipboard != showClipboard else { return }
-        showingClipboard = showClipboard
+        guard let tab = Tab(rawValue: sender.tag), selection != tab else { return }
+        selection = tab
         updateSelection(animated: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         onChange?()
     }
 
     private func updateSelection(animated: Bool) {
-        let selected = showingClipboard ? clipboard : files
-        files.setSelected(!showingClipboard, animated: animated)
-        clipboard.setSelected(showingClipboard, animated: animated)
+        let selected = buttons[selection.rawValue]
+        for button in buttons {
+            button.setSelected(button === selected, animated: animated)
+        }
 
         let start = highlight.presentation()?.position.x ?? highlight.position.x
         CATransaction.begin()
