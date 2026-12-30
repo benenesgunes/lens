@@ -14,6 +14,8 @@ final class ShelfView: NSView {
     private let dropBorder = CAShapeLayer()
     private let list = FileList()
     private let usage = CodexUsageView(frame: .zero)
+    private let awake = KeepAwakeView(frame: .zero)
+    private var fileCount = 0
     private lazy var more = iconButton("ellipsis", "Lens menu", #selector(showMenu))
     private(set) var trackingMenu = false
 
@@ -33,7 +35,11 @@ final class ShelfView: NSView {
         dropBorder.fillColor = NSColor.systemBlue.withAlphaComponent(0.14).cgColor
         body.layer?.addSublayer(dropBorder)
         tabs.onChange = { [weak self] in self?.controller?.openShelf() }
-        for item in [list.scrollView, symbol, message, clipboard, usage] { body.addSubview(item) }
+        for item in [list.scrollView, symbol, message, clipboard, usage, awake] { body.addSubview(item) }
+        awake.onActivityChange = { [weak self] active in
+            self?.tabs.setAwake(active)
+            self?.updateTray()
+        }
         clipboard.onCopy = { [weak self] in self?.controller?.collapse() }
         message.alignment = .center
         count.alignment = .center
@@ -47,6 +53,21 @@ final class ShelfView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    private func updateTray() {
+        let hasFiles = fileCount > 0
+        let symbol = awake.active ? "cup.and.saucer.fill" : (hasFiles ? "tray.full.fill" : "tray")
+        tray.image = NSImage(systemSymbolName: symbol,
+                             accessibilityDescription: awake.active ? "Keep Awake is active" : "File Shelf")
+        tray.contentTintColor = awake.active ? .systemOrange : (hasFiles ? .systemBlue : .lightGray)
+        if let seconds = awake.displaySleepSeconds {
+            count.stringValue = "\(seconds)s"
+            count.textColor = .systemOrange
+        } else {
+            count.stringValue = hasFiles ? (fileCount > 99 ? "99+" : String(fileCount)) : "⌄"
+            count.textColor = .labelColor
+        }
+    }
+
     func show(_ state: ShelfController.State, layout: NotchLayout, files: [URL], expanding: Bool) {
         compact = state == .compact
         let dropping = state == .drop
@@ -56,13 +77,11 @@ final class ShelfView: NSView {
         updateOutline(layout, expanding: expanding)
         tray.isHidden = !compact
         tray.frame = CGRect(x: 11, y: center - 10, width: 20, height: 20)
-        tray.image = NSImage(systemSymbolName: files.isEmpty ? "tray" : "tray.full.fill",
-                             accessibilityDescription: "File Shelf")
-        tray.contentTintColor = files.isEmpty ? .lightGray : .systemBlue
+        fileCount = files.count
+        updateTray()
         count.frame = CGRect(x: width - 39, y: center - 8, width: 32, height: 16)
-        count.stringValue = files.isEmpty ? "⌄" : (files.count > 99 ? "99+" : String(files.count))
         count.isHidden = !compact
-        tabs.frame.origin = CGPoint(x: 12, y: center - tabs.frame.height / 2)
+        if !compact { tabs.position(in: width, centerY: center) }
         tabs.isHidden = compact || dropping
         more.frame = CGRect(x: width - 44, y: center - 16, width: 32, height: 32)
         more.isHidden = compact || dropping
@@ -72,6 +91,7 @@ final class ShelfView: NSView {
         }
         if tabs.selection != .clipboard { clipboard.hide() }
         if tabs.selection != .usage { usage.hide() }
+        if tabs.selection != .awake { awake.hide() }
         let showingFiles = state == .shelf && tabs.selection == .files
         list.display(showingFiles ? files : [])
         guard !compact else { return }
@@ -80,8 +100,10 @@ final class ShelfView: NSView {
         let area = body.bounds
         clipboard.frame = area
         usage.frame = area
+        awake.frame = area
         if tabs.selection == .clipboard && clipboard.isHidden { clipboard.show() }
         if tabs.selection == .usage && usage.isHidden { usage.show() }
+        if tabs.selection == .awake && awake.isHidden { awake.show() }
         list.scrollView.frame = area
         list.scrollView.isHidden = !showingFiles || files.isEmpty
         symbol.isHidden = !dropping && (!showingFiles || !files.isEmpty)
@@ -175,6 +197,10 @@ final class ShelfView: NSView {
 
     private func menuForShelf() -> NSMenu {
         let menu = NSMenu()
+        if awake.active {
+            menu.addItem(withTitle: "Stop Keep Awake", action: #selector(KeepAwakeView.stopSession),
+                         keyEquivalent: "").target = awake
+        }
         if !compact {
             if !list.scrollView.isHidden {
                 menu.addItem(withTitle: "Clear File Shelf", action: #selector(clearShelf), keyEquivalent: "").target = self

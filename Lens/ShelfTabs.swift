@@ -2,13 +2,14 @@ import AppKit
 
 @MainActor
 final class ShelfTabs: NSView {
-    enum Tab: Int, CaseIterable { case files, clipboard, usage }
+    enum Tab: Int, CaseIterable { case files, clipboard, usage, awake }
 
     private let highlight = CALayer()
     private let buttons = [
         TabButton(symbol: "tray", name: "Files"),
         TabButton(symbol: "clipboard", name: "Clipboard"),
-        TabButton(symbol: "sparkles", name: "Codex usage")
+        TabButton(symbol: "sparkles", name: "Codex usage"),
+        TabButton(symbol: "cup.and.saucer", name: "Keep Awake")
     ]
     private(set) var selection: Tab = .files
     var onChange: (() -> Void)?
@@ -23,7 +24,7 @@ final class ShelfTabs: NSView {
         for tab in Tab.allCases {
             let button = buttons[tab.rawValue]
             button.tag = tab.rawValue
-            button.frame.origin.x = CGFloat(tab.rawValue * 38)
+            if tab != .awake { button.frame.origin.x = CGFloat(tab.rawValue * 38) }
             button.target = self
             button.action = #selector(selectTab(_:))
             addSubview(button)
@@ -33,6 +34,23 @@ final class ShelfTabs: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    func position(in width: CGFloat, centerY: CGFloat) {
+        frame = CGRect(x: 12, y: centerY - 16, width: width - 62, height: 32)
+        let awake = buttons[Tab.awake.rawValue]
+        let x = bounds.width - awake.frame.width
+        guard awake.frame.minX != x else { return }
+        awake.frame.origin.x = x
+        if selection == .awake { updateSelection(animated: false) }
+    }
+
+    func setAwake(_ active: Bool) {
+        let awake = buttons[Tab.awake.rawValue]
+        awake.setIcon(active ? "cup.and.saucer.fill" : "cup.and.saucer", name: "Keep Awake")
+        awake.contentTintColor = active ? .systemOrange : .white
+        awake.indicatingActivity = active
+        awake.toolTip = active ? "Keep Awake is active" : "Keep Awake"
+    }
+
     func reset() {
         selection = .files
         updateSelection(animated: false)
@@ -40,12 +58,14 @@ final class ShelfTabs: NSView {
 
     @objc private func selectTab(_ sender: TabButton) {
         guard let tab = Tab(rawValue: sender.tag), selection != tab else { return }
+        let crossesNotch = tab == .awake || selection == .awake
         selection = tab
-        updateSelection(animated: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        updateSelection(animated: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                        crossesNotch: crossesNotch)
         onChange?()
     }
 
-    private func updateSelection(animated: Bool) {
+    private func updateSelection(animated: Bool, crossesNotch: Bool = false) {
         let selected = buttons[selection.rawValue]
         for button in buttons {
             button.setSelected(button === selected, animated: animated)
@@ -56,7 +76,13 @@ final class ShelfTabs: NSView {
         CATransaction.setDisableActions(true)
         highlight.removeAnimation(forKey: "slide")
         highlight.frame = selected.frame
-        if animated {
+        if animated && crossesNotch {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.toValue = 1
+            fade.duration = 0.16
+            highlight.add(fade, forKey: "slide")
+        } else if animated {
             let slide = CABasicAnimation(keyPath: "position.x")
             slide.fromValue = start
             slide.toValue = highlight.position.x
@@ -71,6 +97,9 @@ final class ShelfTabs: NSView {
 private final class TabButton: NSButton {
     private var selected = false
     private var hovered = false
+    var indicatingActivity = false {
+        didSet { updateOpacity(animated: false) }
+    }
 
     init(symbol: String, name: String) {
         super.init(frame: CGRect(x: 0, y: 0, width: 32, height: 32))
@@ -78,9 +107,7 @@ private final class TabButton: NSButton {
         title = ""
         isBordered = false
         imagePosition = .imageOnly
-        let config = NSImage.SymbolConfiguration(pointSize: 17, weight: .medium)
-        image = NSImage(systemSymbolName: symbol, accessibilityDescription: name)?
-            .withSymbolConfiguration(config)
+        setIcon(symbol, name: name)
         contentTintColor = .white
         toolTip = name
         setAccessibilityLabel(name)
@@ -89,6 +116,12 @@ private final class TabButton: NSButton {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    func setIcon(_ symbol: String, name: String) {
+        let config = NSImage.SymbolConfiguration(pointSize: 17, weight: .medium)
+        image = NSImage(systemSymbolName: symbol, accessibilityDescription: name)?
+            .withSymbolConfiguration(config)
+    }
 
     func setSelected(_ value: Bool, animated: Bool) {
         selected = value
@@ -108,7 +141,7 @@ private final class TabButton: NSButton {
     }
 
     private func updateOpacity(animated: Bool) {
-        let opacity: CGFloat = selected ? 1 : (hovered ? 0.8 : 0.45)
+        let opacity: CGFloat = selected || indicatingActivity ? 1 : (hovered ? 0.8 : 0.45)
         let start = layer?.presentation()?.opacity ?? Float(alphaValue)
         layer?.removeAnimation(forKey: "tint")
         alphaValue = opacity
