@@ -57,6 +57,7 @@ final class ShelfController {
         let screens = NSScreen.screens
         guard let screen = screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? screens.first else {
             layout = nil
+            view.pauseSystem()
             panel.orderOut(nil)
             return
         }

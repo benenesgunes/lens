@@ -14,6 +14,7 @@ final class ShelfView: NSView {
     private let dropBorder = CAShapeLayer()
     private let list = FileList()
     private let usage = CodexUsageView(frame: .zero)
+    private let system = SystemView(frame: .zero)
     private let awake = KeepAwakeView(frame: .zero)
     private var fileCount = 0
     private lazy var more = iconButton("ellipsis", "Lens menu", #selector(showMenu))
@@ -35,7 +36,7 @@ final class ShelfView: NSView {
         dropBorder.fillColor = NSColor.systemBlue.withAlphaComponent(0.14).cgColor
         body.layer?.addSublayer(dropBorder)
         tabs.onChange = { [weak self] in self?.controller?.openShelf() }
-        for item in [list.scrollView, symbol, message, clipboard, usage, awake] { body.addSubview(item) }
+        for item in [list.scrollView, symbol, message, clipboard, usage, system, awake] { body.addSubview(item) }
         awake.onActivityChange = { [weak self] active in
             self?.tabs.setAwake(active)
             self?.updateTray()
@@ -91,6 +92,7 @@ final class ShelfView: NSView {
         }
         if tabs.selection != .clipboard { clipboard.hide() }
         if tabs.selection != .usage { usage.hide() }
+        if tabs.selection != .system { system.hide() }
         if tabs.selection != .awake { awake.hide() }
         let showingFiles = state == .shelf && tabs.selection == .files
         list.display(showingFiles ? files : [])
@@ -100,9 +102,11 @@ final class ShelfView: NSView {
         let area = body.bounds
         clipboard.frame = area
         usage.frame = area
+        system.frame = area
         awake.frame = area
         if tabs.selection == .clipboard && clipboard.isHidden { clipboard.show() }
         if tabs.selection == .usage && usage.isHidden { usage.show() }
+        if tabs.selection == .system { system.show() }
         if tabs.selection == .awake && awake.isHidden { awake.show() }
         list.scrollView.frame = area
         list.scrollView.isHidden = !showingFiles || files.isEmpty
@@ -154,7 +158,10 @@ final class ShelfView: NSView {
         animateOutline(from: current ?? compactShape(layout), opening: true)
     }
 
+    func pauseSystem() { system.pause() }
+
     func animateCollapse(_ layout: NotchLayout, completion: @escaping () -> Void) {
+        pauseSystem()
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             completion()
             return

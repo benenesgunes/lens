@@ -2,13 +2,17 @@ import AppKit
 
 @MainActor
 final class ShelfTabs: NSView {
-    enum Tab: Int, CaseIterable { case files, clipboard, usage, awake }
+    enum Tab: Int, CaseIterable {
+        case files, clipboard, usage, system, awake
+        var rightOfCamera: Bool { self == .system || self == .awake }
+    }
 
     private let highlight = CALayer()
     private let buttons = [
         TabButton(symbol: "tray", name: "Files"),
         TabButton(symbol: "clipboard", name: "Clipboard"),
         TabButton(symbol: "sparkles", name: "Codex usage"),
+        TabButton(symbol: "waveform.path.ecg", name: "System"),
         TabButton(symbol: "cup.and.saucer", name: "Keep Awake")
     ]
     private(set) var selection: Tab = .files
@@ -24,7 +28,7 @@ final class ShelfTabs: NSView {
         for tab in Tab.allCases {
             let button = buttons[tab.rawValue]
             button.tag = tab.rawValue
-            if tab != .awake { button.frame.origin.x = CGFloat(tab.rawValue * 38) }
+            if !tab.rightOfCamera { button.frame.origin.x = CGFloat(tab.rawValue * 38) }
             button.target = self
             button.action = #selector(selectTab(_:))
             addSubview(button)
@@ -40,7 +44,8 @@ final class ShelfTabs: NSView {
         let x = bounds.width - awake.frame.width
         guard awake.frame.minX != x else { return }
         awake.frame.origin.x = x
-        if selection == .awake { updateSelection(animated: false) }
+        buttons[Tab.system.rawValue].frame.origin.x = x - 38
+        if selection.rightOfCamera { updateSelection(animated: false) }
     }
 
     func setAwake(_ active: Bool) {
@@ -58,7 +63,7 @@ final class ShelfTabs: NSView {
 
     @objc private func selectTab(_ sender: TabButton) {
         guard let tab = Tab(rawValue: sender.tag), selection != tab else { return }
-        let crossesNotch = tab == .awake || selection == .awake
+        let crossesNotch = tab.rightOfCamera != selection.rightOfCamera
         selection = tab
         updateSelection(animated: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
                         crossesNotch: crossesNotch)
