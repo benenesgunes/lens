@@ -6,6 +6,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controller: ShelfController?
 
     static func main() {
+        if CommandLine.arguments.dropFirst().first == "--lens-claude-status" {
+            ClaudeConnection().receive(FileHandle.standardInput.readDataToEndOfFile(),
+                                       forward: CommandLine.arguments.contains("--forward"))
+            return
+        }
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate

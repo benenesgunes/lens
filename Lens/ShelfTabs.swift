@@ -7,11 +7,11 @@ final class ShelfTabs: NSView {
         var rightOfCamera: Bool { self == .system || self == .awake }
     }
 
-    private let highlight = CALayer()
+    private let highlight = TabHighlight()
     private let buttons = [
         TabButton(symbol: "tray", name: "Files"),
         TabButton(symbol: "clipboard", name: "Clipboard"),
-        TabButton(symbol: "sparkles", name: "Codex usage"),
+        TabButton(symbol: "sparkles", name: "Usage limits"),
         TabButton(symbol: "waveform.path.ecg", name: "System"),
         TabButton(symbol: "cup.and.saucer", name: "Keep Awake")
     ]
@@ -21,10 +21,7 @@ final class ShelfTabs: NSView {
     init() {
         super.init(frame: CGRect(x: 0, y: 0, width: 108, height: 32))
         wantsLayer = true
-        highlight.backgroundColor = NSColor.white.withAlphaComponent(0.12).cgColor
-        highlight.cornerRadius = 10
-        highlight.cornerCurve = .continuous
-        layer?.addSublayer(highlight)
+        layer?.addSublayer(highlight.layer)
         for tab in Tab.allCases {
             let button = buttons[tab.rawValue]
             button.tag = tab.rawValue
@@ -76,24 +73,47 @@ final class ShelfTabs: NSView {
             button.setSelected(button === selected, animated: animated)
         }
 
-        let start = highlight.presentation()?.position.x ?? highlight.position.x
+        highlight.move(to: selected.frame, animated: animated, crossesNotch: crossesNotch)
+    }
+}
+
+@MainActor
+final class TabHighlight {
+    let layer = CALayer()
+
+    init() {
+        layer.backgroundColor = NSColor.white.withAlphaComponent(0.12).cgColor
+        layer.cornerRadius = 10
+        layer.cornerCurve = .continuous
+    }
+
+    func move(to frame: CGRect, animated: Bool, crossesNotch: Bool = false) {
+        // Start from the visible pill when a second click interrupts a slide.
+        let start = layer.presentation()?.frame ?? layer.frame
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        highlight.removeAnimation(forKey: "slide")
-        highlight.frame = selected.frame
+        layer.removeAnimation(forKey: "slide")
+        layer.removeAnimation(forKey: "width")
+        layer.frame = frame
         if animated && crossesNotch {
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = 0
             fade.toValue = 1
             fade.duration = 0.16
-            highlight.add(fade, forKey: "slide")
+            layer.add(fade, forKey: "slide")
         } else if animated {
-            let slide = CABasicAnimation(keyPath: "position.x")
-            slide.fromValue = start
-            slide.toValue = highlight.position.x
-            slide.duration = 0.20
-            slide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            highlight.add(slide, forKey: "slide")
+            func animate(_ path: String, from: CGFloat, to: CGFloat, key: String) {
+                let slide = CABasicAnimation(keyPath: path)
+                slide.fromValue = from
+                slide.toValue = to
+                slide.duration = 0.20
+                slide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                layer.add(slide, forKey: key)
+            }
+            animate("position.x", from: start.midX, to: frame.midX, key: "slide")
+            if start.width != frame.width {
+                animate("bounds.size.width", from: start.width, to: frame.width, key: "width")
+            }
         }
         CATransaction.commit()
     }
@@ -147,6 +167,12 @@ private final class TabButton: NSButton {
 
     private func updateOpacity(animated: Bool) {
         let opacity: CGFloat = selected || indicatingActivity ? 1 : (hovered ? 0.8 : 0.45)
+        setTabOpacity(opacity, animated: animated)
+    }
+}
+
+extension NSButton {
+    func setTabOpacity(_ opacity: CGFloat, animated: Bool) {
         let start = layer?.presentation()?.opacity ?? Float(alphaValue)
         layer?.removeAnimation(forKey: "tint")
         alphaValue = opacity

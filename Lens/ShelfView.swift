@@ -13,7 +13,7 @@ final class ShelfView: NSView {
     private let symbol = NSImageView()
     private let dropBorder = CAShapeLayer()
     private let list = FileList()
-    private let usage = CodexUsageView(frame: .zero)
+    private let usage = UsageView(frame: .zero)
     private let system = SystemView(frame: .zero)
     private let awake = KeepAwakeView(frame: .zero)
     private var fileCount = 0
